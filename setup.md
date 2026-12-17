@@ -1,94 +1,53 @@
-# Project Setup
+# Setup
 
-A quick reference for spinning up a new project repo from this template.
+You need [uv](https://docs.astral.sh/uv/) and [FFmpeg](https://ffmpeg.org/) on your PATH.
 
----
+## The `kairos` command
 
-## Prerequisites
+PyTorch takes several GB, so this environment lives outside the repo (which may be synced by
+OneDrive). In a new terminal, in this folder:
 
-Make sure these are installed before running the setup script:
-
-- **Python 3.11+** : [python.org](https://www.python.org/downloads/)
-- **Git** : [git-scm.com](https://git-scm.com/)
-- **Git LFS** : [git-lfs.github.com](https://git-lfs.github.com/) (for STL/binary files)
-- **FFmpeg** (for Manim) : [ffmpeg.org](https://ffmpeg.org/)
-
----
-
-## First-time setup
-
-Both scripts do the same thing:
-1. Initialize Git LFS
-2. Create a Python virtual environment at `repo/venv/`
-3. Install packages from `repo/requirements.txt`
-4. Print next steps
-
----
-
-## After cloning an existing project repo
-
-```bash
-# Windows
-setup.bat
-
-# Linux/macOS
-chmod +x setup.sh
-./setup.sh
+```powershell
+$env:UV_PROJECT_ENVIRONMENT = "$HOME\.venvs\kairos-models"
+uv sync --extra models
+& "$HOME\.venvs\kairos-models\Scripts\kairos.exe" --help
 ```
 
-The script is idempotent, meaning safe to re-run if you add new packages to `requirements.txt`.
+To type just `kairos`, add that `Scripts` folder to your PATH, or put a `kairos.cmd` that runs it
+somewhere already on your PATH. The first `kairos index` downloads the models. It uses an NVIDIA GPU
+if there is one, and the CPU (slowly) if not.
 
----
+## Using it
 
-## Activating the venv manually
-
-```bash
-# Windows
-repo\venv\Scripts\activate
-
-# Linux/macOS
-source repo/venv/bin/activate
+```powershell
+kairos index talk.mp4                   # listen to it and look at it, once
+kairos find "Gauss's law"               # every place it was said
+kairos moment "a ring with an arrow"    # what was on screen
+kairos clip talk.mp4 47.0 49.5          # save that piece
+kairos cut talk.mp4                     # talk.fcpxml: a timeline without the silence
+kairos fillers talk.mp4                 # count the "um"s
 ```
 
-Deactivate with `deactivate` when done.
+In DaVinci Resolve: File > Import > Timeline, and pick the `.fcpxml`.
 
----
+`kairos index --names "Kairos, Manim"` helps with spelling, but in testing it also made Whisper skip
+a word, so use it only when a name matters. The index is one file, `.kairos\kairos.db` in your home
+folder. Set `KAIROS_DB` to keep it somewhere else.
 
-## Adding packages
+## Letting Claude search it
 
-```bash
-# Activate venv first, then:
-pip install some-package
+`kairos-mcp.exe`, in the same `Scripts` folder, is an MCP server with three tools: `find`, `moment`
+and `clip`. For Claude Code:
 
-# Keep requirements.txt in sync:
-pip freeze > requirements.txt
+```powershell
+claude mcp add --scope user kairos -- "$HOME\.venvs\kairos-models\Scripts\kairos-mcp.exe"
 ```
 
-Commit `requirements.txt` changes but not the `venv/` folder (it's in `.gitignore` for this reason).
+## Working on the code
 
----
-
-## Git LFS tracked file types
-
-The following extensions are tracked via LFS (see `.gitattributes`):
-
-| Type | Extensions |
-|---|---|
-| CAD / 3D | `.stl` `.step` `.f3d` `.sldprt` `.sldasm` |
-| Data | `.csv` `.hdf5` `.npy` `.npz` `.pkl` |
-| Media | `.mp4` `.mov` `.png` `.jpg` |
-
-Add more with:
-```bash
-git lfs track "*.extension"
-git add .gitattributes
+```powershell
+uv sync
+uv run pytest
 ```
 
----
-
-## Checklist before first commit
-
-- [ ] Rename repo folder and update `README.md` title/description
-- [ ] Add link to project page on site (first line of README)
-- [ ] Confirm nothing sensitive in `analysis/data/` before pushing (use `.gitignore`)
-- [ ] Set license: maybe MIT for code-heavy repos, CC-BY-4.0 for docs-heavy ones
+This needs no GPU and downloads no models.

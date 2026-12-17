@@ -1,5 +1,6 @@
 # ── Python ───────────────────────────────────────────────────────────────────
 venv/
+.venv/
 __pycache__/
 *.py[cod]
 *.pyo
@@ -37,3 +38,10 @@ helios_manim.py
 config_local.py
 calibration_local.py
 # Add instrument IPs, passwords, calibration constants here
+
+# ── Kairos ────────────────────────────────────────────────────────────────────
+*.db
+*.db-wal
+*.db-shm
+.pytest_cache/
+.ruff_cache/

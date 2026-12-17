@@ -1,0 +1,56 @@
+[project]
+name = "kairos"
+version = "0.1.0"
+description = "Word- and frame-level index of any audio or video, for editing and search."
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = ["numpy>=2"]  # plus ffmpeg on PATH
+
+[project.optional-dependencies]
+# Speech, pictures and the Claude tools. Several GB with PyTorch, so it gets its own environment: see setup.md.
+models = [
+    "faster-whisper~=1.2",
+    "mcp~=1.9",
+    "torch~=2.8.0",
+    "torchaudio~=2.8.0",
+    "transformers~=4.57",
+]
+
+[project.scripts]
+kairos = "kairos.cli:main"
+kairos-mcp = "kairos.mcp_server:main"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+# PyPI's Windows build of PyTorch is CPU only. This index has the CUDA build.
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kairos"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["visualization"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "RUF"]
