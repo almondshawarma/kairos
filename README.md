@@ -2,37 +2,65 @@
 
 # Kairos
 
-Kairos finds the exact moment something was said in a recording, down to the word and the video frame.
+**Kairos finds the exact moment something was said in a recording, down to the word.**
 
-## Motivation
+When I edit a video or go back through a lecture, I usually remember what was said but not where. Captions get you close, and some videos don't have any. So Kairos listens to the recording and writes down when every word starts and ends. Then you can search for a phrase, jump to it, or cut out the silence around it.
 
-When I edit a video or go back through a lecture, I usually remember what was said but not where. Captions get you within a passage, and some videos don't have them. Kairos listens to the recording itself and writes down when every word starts and ends, so a phrase can be searched, linked to, or cut.
+![A sound wave with each word appearing under it as it's said. Then someone searches for "half of what's left", and those four words light up with their times.](docs/pictures/find.gif)
+
+*This is me reading a script, with the times Kairos found for each word.*
 
 ## Try it
 
-[setup.md](setup.md) installs it. Then:
+[Setup](setup.md) takes a few steps, since it downloads the models that do the listening (several GB). It's quickest with an NVIDIA graphics card, and slow without one. Then, with any recording you have:
 
 ```
 kairos index talk.mp4
 kairos find "Gauss's law"
-kairos moment "a ring with an arrow"
-kairos cut talk.mp4
 ```
 
-The last one writes a timeline for DaVinci Resolve with the silence taken out. `kairos fillers talk.mp4` counts how often I say "um".
+There's more it can do once a recording is indexed:
+
+| Command | What it does |
+|---|---|
+| `kairos moment "a ring with an arrow"` | Finds what was on screen |
+| `kairos clip talk.mp4 47 49.5` | Saves that piece |
+| `kairos cut talk.mp4` | Makes a timeline for DaVinci Resolve with the silence taken out |
+| `kairos fillers talk.mp4` | Counts how many times I said "um" |
+| `kairos words talk.mp4` | Saves the time of every word, for [amanim](https://github.com/almondshawarma/amanim) to fit an animation to |
+
+It all runs on your own computer, so your recordings stay there.
 
 ## How it works
 
-One model writes down the words, and a second one lines them up with the sound to find when each was said. They go in one SQLite file, so searching is quick. A cut is only made where there's no word *and* it's quiet, because losing a word is worse than leaving a pause. [How Kairos works](docs/02-how-it-works.md) follows one word all the way through.
+Say I'm looking for the word "hummingbird."
+
+1. A speech model writes down what I said. It's good at words, but not at saying when they happened.
+2. A second model listens for each letter, and lines the words up with the sound. "Hummingbird" lands at 47.08 seconds.
+3. Every word goes into one small database, so searching doesn't have to listen again.
+
+Cutting silence is more careful. Kairos only cuts where there's no word *and* it's quiet, because I'd much rather leave in a pause than lose a word. [How Kairos works](docs/02-how-it-works.md) follows that hummingbird the rest of the way.
 
 ## What isn't working yet
 
-- I've only tested it on one recording of me talking, so I don't know how it does with other voices or a noisy room.
-- It mishears unusual names. It writes "Kairos" as "Cairo's".
-- I haven't checked the timeline in Resolve yet.
+- I've only really tried it on my own voice, so I don't know how it does with an accent, two people talking, or a noisy room.
+- It mishears unusual names. It writes "Kairos" as "Cairo's," so you can't find it by its own name.
+- It misses some of my "um"s. In a minute of me just talking, it found 7, and I counted 11.
+- I haven't opened a Kairos timeline in Resolve yet, only checked the file.
 
-## See also
+## Where to go next
 
-[faster-whisper](https://github.com/SYSTRAN/faster-whisper) writes down the words, and [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) does the picture search.
+| If you want to | Start with |
+|---|---|
+| Install it | [Setup](setup.md) |
+| See how each step works, with the code open | [How Kairos works](docs/02-how-it-works.md) |
+| Let Claude search your recordings | [Setup, at the end](setup.md#letting-claude-search-it) |
+| Animate something to your voice | [amanim](https://github.com/almondshawarma/amanim) |
 
-**Code:** https://github.com/almondshawarma/kairos · **Notes:** project page
+## Thanks
+
+[faster-whisper](https://github.com/SYSTRAN/faster-whisper) writes down the words, [torchaudio](https://github.com/pytorch/audio) lines them up, and [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) finds the pictures. Claude wrote most of this first version, and I've been going back through it to learn how each part works.
+
+## License
+
+[MIT](LICENSE)
