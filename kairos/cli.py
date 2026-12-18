@@ -8,7 +8,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from kairos import captions, cut, search, sound, timeline
+from kairos import captions, cut, search, sound, stats, timeline
 from kairos.index import database, index_file, load_words, words_for
 from kairos.media import clip
 from kairos.store import all_media, connect
@@ -111,6 +111,32 @@ def do_fillers(conn, args) -> None:
     print(f"{len(found)} probable fillers, {len(found) / minutes:.1f} per minute")
 
 
+def do_stats(conn, args) -> None:
+    words = words_for(conn, args.file)
+    audio = sound.read_audio(args.file)
+    loud = sound.is_sound(sound.loudness(audio))
+    span = stats.parse_span(args.span) if args.span else None
+    s = stats.measure(words, loud, sound.fillers(audio, words, loud), span)
+    if args.json:
+        print(json.dumps(asdict(s), indent=1))
+        return
+    length = s.end - s.start
+    print(f"{clock(s.start)} to {clock(s.end)} ({length:.1f} s)")
+    print(f"{s.words} words, {s.words_per_minute:.0f} per minute")
+    if s.pauses:
+        a, b = s.longest_pause
+        print(
+            f"{len(s.pauses)} pauses of {stats.SHORTEST_PAUSE} s or more "
+            f"({s.long_pauses} of {stats.LONG_PAUSE:g} s or more): median {s.median_pause:.2f} s, "
+            f"longest {b - a:.2f} s at {clock(a)}"
+        )
+    else:
+        print("no pauses")
+    print(f"{len(s.fillers)} probable fillers, {s.fillers_per_minute:.1f} per minute")
+    a, b = s.longest_run
+    print(f"longest run without a pause: {b - a:.1f} s, {s.longest_run_words} words, at {clock(a)}")
+
+
 def do_cut(conn, args) -> None:
     words = words_for(conn, args.file)
     audio = sound.read_audio(args.file)
@@ -168,6 +194,10 @@ def main() -> None:
     p.add_argument("-o", "--output", type=Path)
     p = command("fillers", do_fillers, 'Count the "um"s and "uh"s.')
     p.add_argument("file", type=Path)
+    p = command("stats", do_stats, "How it's paced: words a minute, pauses, fillers, longest run.")
+    p.add_argument("file", type=Path)
+    p.add_argument("--span", help="only this stretch, like 1:30-2:00 or 90-120")
+    p.add_argument("--json", action="store_true", help="print it as JSON")
     p = command("cut", do_cut, "Write a Resolve timeline with the silence taken out.")
     p.add_argument("file", type=Path)
     p.add_argument("-o", "--output", type=Path)

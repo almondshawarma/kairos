@@ -12,6 +12,23 @@ from kairos.sound import STEP, Span, spans
 from kairos.types import Word
 
 
+def busy(words: list[Word], loud: np.ndarray, drop: Sequence[Span] = ()) -> np.ndarray:
+    """For every 10 ms, whether something is there: a word, or a sound that isn't a click.
+
+    The rest is a pause. Both the silence cutter and `kairos stats` use this, so what one cuts is
+    what the other counts.
+    """
+    there = np.zeros(len(loud), bool)
+    for start, end in spans(loud, join=0.03):
+        if end - start >= 0.05:  # shorter than that is a click, not speech
+            there[round(start / STEP) : round(end / STEP)] = True
+    for start, end in drop:
+        there[round(start / STEP) : round(end / STEP)] = False
+    for w in words:
+        there[math.floor(w.start / STEP) : math.ceil(w.end / STEP)] = True
+    return there
+
+
 def keep(
     words: list[Word],
     loud: np.ndarray,
@@ -28,18 +45,9 @@ def keep(
     `drop` holds stretches to cut even though they make sound (fillers, if asked for). Words still
     win over it.
     """
-    busy = np.zeros(len(loud), bool)
-    for start, end in spans(loud, join=0.03):
-        if end - start >= 0.05:  # shorter than that is a click, not speech
-            busy[round(start / STEP) : round(end / STEP)] = True
-    for start, end in drop:
-        busy[round(start / STEP) : round(end / STEP)] = False
-    for w in words:
-        busy[math.floor(w.start / STEP) : math.ceil(w.end / STEP)] = True
-
     kept: list[Span] = []
     total = len(loud) * STEP
-    for start, end in spans(busy, join=longest_pause):
+    for start, end in spans(busy(words, loud, drop), join=longest_pause):
         start, end = max(start - pad, 0.0), min(end + pad, total)
         kept.append((start, end))
     return kept
