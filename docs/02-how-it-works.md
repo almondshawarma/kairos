@@ -19,11 +19,23 @@ phrase, and "or a cube or as big" got squeezed into 0.7 s, up to 1.4 s too early
 confidence: those words scored near zero while their neighbours scored 0.9. Now the whole recording is
 lined up at once, so there are no edges to get wrong.
 
-**In other languages** there's no second model here, so Whisper's own times are used. Whisper pays
-attention to some part of the sound as it writes each word, and that gives a rough time. It often
-starts a word while the pause before it is still going, so `start_at_sound` moves the start to where
-the sound is. On 2,726 English words that both ways could time, half were within 50 ms of each other,
-and 6% were more than 0.2 s apart.
+**Each language needs its own second model,** because it only knows the letters it learned, and an
+English one has no é. `ALIGNERS` lists the ones here: English and French. Their licences allow paid
+videos, which rules out the best-known one that covers every language (Meta's MMS).
+
+**In other languages** Whisper's own times are used. Whisper pays attention to some part of the sound
+as it writes each word, and that gives a rough time. It often starts a word while the pause before it
+is still going, so `start_at_sound` moves the start to where the sound is.
+
+How much worse is that? Where a word follows a pause, its true start is where the sound comes back,
+so both ways can be checked there. On 390 such words in five English recordings, the aligner was
+more than 0.2 s off for 3%, and Whisper's times for 8% (17% before `start_at_sound`). On 366 in three
+French audiobook chapters, 4% and 8%. Inside a sentence the two mostly agree: 72% of French words were
+within 50 ms of each other.
+
+**French puts a space before ? and !, and inside « »,** so Whisper wrote them as words of their own.
+A "?" was searched, captioned and given a time like a word, and the aligner couldn't place it, since
+it has no letters. `join_marks` puts each one with its word.
 
 **Whisper makes things up in silence.** After one recording ended it added "Thank you for your
 support.", and something different each time it ran. Whisper was often sure of it, so its own doubt

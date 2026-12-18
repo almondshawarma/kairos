@@ -1,6 +1,6 @@
 """The parts of the speech code that need no models."""
 
-from kairos.transcribe import invented, spell, to_words, whole_words
+from kairos.transcribe import invented, join_marks, letters_of, spell, to_words, whole_words
 from kairos.types import Word
 
 LETTERS = {c: i for i, c in enumerate("-|ABCDEFGHIJKLMNOPQRSTUVWXYZ'")}
@@ -35,6 +35,29 @@ def test_pieces_of_a_word_are_joined():
 def test_a_language_without_spaces_keeps_its_pieces():
     pieces = [("你", 0.0, 0.1, 0.9), ("好", 0.1, 0.3, 0.6)]
     assert [w.text for w in whole_words(pieces, spaced=False)] == ["你", "好"]
+
+
+def test_french_punctuation_goes_with_its_word():
+    said = ["Il", "dit", "«", "Venez", "vite", "!", "»", "—", "Où", "?"]
+    words = join_marks([Word(t, 0, 0, None) for t in said])
+    assert [w.text for w in words] == ["Il", "dit", "«Venez", "vite!»", "—Où?"]
+
+
+def test_a_joined_mark_keeps_the_words_times_and_doubt():
+    words = [Word("vite", 1.0, 1.3, 0.9), Word("!", 1.3, 1.5, 0.4), Word("Oui", 2.0, 2.2, 0.8)]
+    assert join_marks(words) == [Word("vite!", 1.0, 1.5, 0.4), Word("Oui", 2.0, 2.2, 0.8)]
+
+
+def test_a_mark_with_no_word_after_it_stays():
+    words = [Word("Fin", 0, 0, None), Word("«", 0, 0, None)]
+    assert [w.text for w in join_marks(words)] == ["Fin «"]
+    assert [w.text for w in join_marks([Word("?", 0, 0, None)])] == ["?"]
+
+
+def test_a_hugging_face_aligners_letters_read_like_torchaudios():
+    letters = letters_of({"<pad>": 0, "|": 1, "é": 2, "e": 3, "'": 4, "<unk>": 5})
+    assert letters == {"|": 1, "É": 2, "E": 3, "'": 4}
+    assert spell(["Été", "l'eau"], letters)[0] == [2, 2, 1, 4, 3]  # t, l, a, u aren't in it
 
 
 def test_made_up_text_has_no_sound_under_it():

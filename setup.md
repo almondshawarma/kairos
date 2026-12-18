@@ -41,8 +41,10 @@ only has to time the words, so names and symbols are spelled your way in caption
 lists any word that doesn't fit the sound, in case you said something else. The script has to be
 what you really said, without headings.
 
-**Other languages:** `kairos index film.mp4 --language fr`. The word times are rougher than in
-English, so check them before cutting anything. [How Kairos works](docs/02-how-it-works.md) says by how much.
+**Other languages:** `kairos index film.mp4 --language fr`. English and French have their own
+aligner, and the first French recording downloads it (1.2 GB). In any other language the word times
+are rougher, so check them before cutting anything. [How Kairos works](docs/02-how-it-works.md) says
+by how much.
 
 **Fixing word times:** `kairos words talk.mp4` writes them to a file. After fixing them, with
 [Calliope](https://github.com/almondshawarma/calliope) or by hand, put them back with

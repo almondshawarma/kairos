@@ -4,9 +4,10 @@ Two models run one after the other. Whisper writes down what was said, with roug
 Then a wav2vec2 model, which scores speech sounds every 20 ms, lines that text up with the
 audio ("forced alignment"). That second step is where the word times come from.
 
-The second model only knows English. In any other language Whisper's own times are used, moved to
-where the sound starts. They're rougher. On 2,726 English words that both could time, half were
-within 50 ms of the aligner's, and 6% were more than 0.2 s away, mostly near an "um".
+The second model knows one language, so there's one per language in ALIGNERS. In any other language
+Whisper's own times are used, moved to where the sound starts. They're rougher. Where a word follows
+a pause, its true start is where the sound comes back. On 390 English words like that, the aligner
+was more than 0.2 s off for 3% and Whisper's times for 8%. On 366 French words, 4% and 8%.
 """
 
 from __future__ import annotations
@@ -26,6 +27,12 @@ WINDOW = 1000 * TICK  # 20 s at a time, so a long file fits on the GPU
 CONTEXT = 50 * TICK  # 1 s of overlap, so no window starts cold in the middle of a word
 LONGEST = 30.0  # seconds Whisper can hear at once
 NO_SPACES = {"zh", "ja", "th", "lo", "my", "yue"}  # languages written without spaces
+OPENING = "«“\u2018([¿¡—\u2013"  # marks that belong to the word after them
+# A speech-sound model for each language that has one. Its licence has to allow paid videos.
+ALIGNERS = {
+    "en": "WAV2VEC2_ASR_BASE_960H",  # torchaudio's own, 360 MB
+    "fr": "jonatasgrosman/wav2vec2-large-xlsr-53-french",  # Apache-2.0, 1.2 GB
+}
 
 
 class Ears:
@@ -33,6 +40,7 @@ class Ears:
 
     def __init__(self, model_name: str = "large-v2"):
         self.model_name = model_name
+        self._aligners: dict[str, tuple] = {}
 
     @cached_property
     def device(self) -> str:
@@ -48,14 +56,35 @@ class Ears:
         compute = "int8_float16" if device == "cuda" else "int8"
         return WhisperModel(self.model_name, device=device, compute_type=compute)
 
-    @cached_property
-    def aligner(self):
-        """The English speech-sound model, and its number for each letter."""
+    def aligner(self, language: str = "en"):
+        """A language's speech-sound model, and its number for each capital letter."""
+        if language not in self._aligners:
+            self._aligners[language] = self._load_aligner(ALIGNERS[language])
+        return self._aligners[language]
+
+    def _load_aligner(self, name: str):
+        import torch
         import torchaudio
 
-        bundle = torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H
-        letters = {c: i for i, c in enumerate(bundle.get_labels())}
-        return bundle.get_model().to(self.device).eval(), letters
+        if "/" not in name:  # one that comes with torchaudio
+            bundle = getattr(torchaudio.pipelines, name)
+            letters = {c: i for i, c in enumerate(bundle.get_labels())}
+            return bundle.get_model().to(self.device).eval(), letters
+
+        from transformers import Wav2Vec2CTCTokenizer, Wav2Vec2ForCTC
+
+        # Without use_safetensors=False, transformers downloads a second 1.2 GB copy of the weights.
+        model = Wav2Vec2ForCTC.from_pretrained(name, use_safetensors=False).to(self.device).eval()
+
+        class Scores(torch.nn.Module):
+            """Answers like torchaudio's models do, so `align` can use either."""
+
+            def forward(self, sound):
+                # It learned on sound scaled like this.
+                sound = (sound - sound.mean()) / (sound.std() + 1e-7)
+                return (model(sound).logits,)
+
+        return Scores(), letters_of(Wav2Vec2CTCTokenizer.from_pretrained(name).get_vocab())
 
 
 def transcribe(
@@ -68,29 +97,29 @@ def transcribe(
     """
     audio = read_audio(path)
     ears = ears or Ears()
-    if language == "en":
+    if language in ALIGNERS:
         text = script.split() or [w.text for w in write_down(audio, names, language, ears)]
-        words = align(audio, text, ears)
+        words = align(audio, text, ears, language)
     elif script:
         words = align_with_whisper(audio, script.split(), language, ears)
     else:
         words = write_down(audio, names, language, ears)
     loud = is_sound(loudness(audio))
-    if language != "en":
+    if language not in ALIGNERS:
         words = start_at_sound(words, loud)
     return extend_ends(words, loud)
 
 
 def write_down(audio: np.ndarray, names: str, language: str, ears: Ears) -> list[Word]:
-    """What was said, with Whisper's rough times. English gets none: `align` has better ones."""
-    english = language == "en"
+    """What was said, with Whisper's rough times, or none where `align` has better ones."""
+    aligned = language in ALIGNERS
     suppress = [-1]
-    if english:
+    if aligned:
         # The aligner has no sound for "8", so stop Whisper writing digits: it says "eight".
         suppress += [
             i
             for token, i in ears.whisper.hf_tokenizer.get_vocab().items()
-            if set(token) & set("0123456789%$£")
+            if set(token) & set("0123456789%$£€")
         ]
     segments, _ = ears.whisper.transcribe(
         audio,
@@ -99,7 +128,7 @@ def write_down(audio: np.ndarray, names: str, language: str, ears: Ears) -> list
         condition_on_previous_text=False,  # feeding back its own output made it repeat itself
         suppress_tokens=suppress,
         hotwords=names or None,
-        word_timestamps=not english,
+        word_timestamps=not aligned,
     )
     loud = is_sound(loudness(audio))  # every 10 ms
 
@@ -107,10 +136,13 @@ def write_down(audio: np.ndarray, names: str, language: str, ears: Ears) -> list
         return loud[int(s.start * 100) : int(s.end * 100)].sum() / 100
 
     segments = [s for s in segments if not invented(s.text, s.no_speech_prob, seconds_of_sound(s))]
-    if english:
-        return [Word(text, 0, 0, None) for text in " ".join(s.text for s in segments).split()]
+    if aligned:
+        said = " ".join(s.text for s in segments).split()
+        return join_marks([Word(text, 0, 0, None) for text in said])
     pieces = [(w.word, w.start, w.end, w.probability) for s in segments for w in s.words]
-    return whole_words(pieces, spaced=language not in NO_SPACES)
+    spaced = language not in NO_SPACES
+    words = whole_words(pieces, spaced)
+    return join_marks(words) if spaced else words
 
 
 def invented(text: str, no_speech: float, seconds: float) -> bool:
@@ -137,8 +169,47 @@ def whole_words(pieces: list[tuple[str, float, float, float]], spaced: bool = Tr
     return [w for w in words if w.text]
 
 
-def align(audio: np.ndarray, text: list[str], ears: Ears) -> list[Word]:
-    """Give each English word of `text` its place in the audio.
+def join_marks(words: list[Word]) -> list[Word]:
+    """Put a word that's only punctuation with the word it belongs to.
+
+    French leaves a space before ? ! : ; and inside « », so Whisper writes them as words of their
+    own, and then a "?" was searched, captioned and timed like a word. An opening mark («) goes
+    with the next word, any other with the last.
+    """
+    out: list[Word] = []
+    held: list[Word] = []  # opening marks waiting for their word
+    for w in words:
+        if any(c.isalnum() for c in w.text):
+            for mark in reversed(held):
+                w = _joined(mark, w, "")
+            held = []
+            out.append(w)
+        elif w.text[0] in OPENING:
+            held.append(w)
+        elif out:
+            out[-1] = _joined(out[-1], w, "")
+        else:
+            held.append(w)
+    if held and out:
+        for mark in held:
+            out[-1] = _joined(out[-1], mark, " ")
+    return out or held
+
+
+def _joined(first: Word, second: Word, gap: str) -> Word:
+    sure = [c for c in (first.confidence, second.confidence) if c is not None]
+    timed = [w for w in (first, second) if w.end > 0]  # a mark with no time yet takes the word's
+    return Word(
+        first.text + gap + second.text,
+        min((w.start for w in timed), default=0),
+        max((w.end for w in timed), default=0),
+        min(sure) if len(sure) == 2 else None,
+        first.speaker,
+    )
+
+
+def align(audio: np.ndarray, text: list[str], ears: Ears, language: str = "en") -> list[Word]:
+    """Give each word of `text` its place in the audio, with `language`'s own aligner.
 
     The whole recording is lined up at once. Doing it segment by segment went wrong wherever
     Whisper's rough segment times cut through a word or a pause.
@@ -146,7 +217,7 @@ def align(audio: np.ndarray, text: list[str], ears: Ears) -> list[Word]:
     import torch
     from torchaudio.functional import forced_align, merge_tokens
 
-    model, letters = ears.aligner
+    model, letters = ears.aligner(language)
     tokens, owner = spell(text, letters)
     if not tokens:
         return []
@@ -241,6 +312,14 @@ def _hear(audio: np.ndarray, language: str, ears: Ears):
     heard = whisper.encode(pad_or_trim(whisper.feature_extractor(audio, padding=True), size))
     spelling = Tokenizer(whisper.hf_tokenizer, True, task="transcribe", language=language)
     return heard, min(size, len(audio) // 160), spelling
+
+
+def letters_of(vocab: dict[str, int]) -> dict[str, int]:
+    """A Hugging Face aligner's letters, as capitals like torchaudio's, so `spell` reads both.
+
+    Its other entries (<pad>, <s>, ...) aren't letters, and `|` stays its sign for a space.
+    """
+    return {c.upper(): i for c, i in vocab.items() if len(c) == 1}
 
 
 def spell(text: list[str], letters: dict[str, int]) -> tuple[list[int], list[int | None]]:
