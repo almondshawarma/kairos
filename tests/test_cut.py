@@ -6,7 +6,15 @@ import numpy as np
 import pytest
 
 from kairos.cut import keep, to_frames
-from kairos.sound import extend_ends, fillers, is_filler, is_sound, loudness, spans
+from kairos.sound import (
+    extend_ends,
+    fillers,
+    is_filler,
+    is_sound,
+    loudness,
+    spans,
+    start_at_sound,
+)
 from kairos.types import Word
 
 RATE = 16_000
@@ -123,6 +131,15 @@ def test_word_ends_follow_the_sound_but_stop_at_the_next_word():
     words = [Word("a", 1, 1.3, 0.9), Word("b", 3, 3.4, 0.9), Word("c", 3.5, 3.6, 0.9)]
     ends = [w.end for w in extend_ends(words, hear(audio))]
     assert ends == pytest.approx([1.5, 3.5, 3.9], abs=0.02)
+
+
+def test_a_word_that_starts_in_a_pause_moves_to_its_sound():
+    audio = room(6)
+    add(audio, 1, 2)
+    add(audio, 3, 4)
+    words = [Word("a", 1, 2, 0.9), Word("b", 2, 4, 0.9), Word("soft", 4.5, 5, 0.9)]
+    starts = [w.start for w in start_at_sound(words, hear(audio))]
+    assert starts == pytest.approx([1.05, 3.05, 4.55], abs=0.02)
 
 
 def test_spans_join_when_close():

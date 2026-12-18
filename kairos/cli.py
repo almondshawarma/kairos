@@ -8,8 +8,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from kairos import cut, search, sound, timeline
-from kairos.index import database, index_file, words_for
+from kairos import captions, cut, search, sound, timeline
+from kairos.index import database, index_file, load_words, words_for
 from kairos.media import clip
 from kairos.store import all_media, connect
 
@@ -22,10 +22,28 @@ def clock(seconds: float) -> str:
 
 
 def do_index(conn, args) -> None:
+    script = args.script.read_text(encoding="utf-8-sig") if args.script else ""
+    if script and len(args.files) > 1:
+        raise ValueError("a script goes with one recording, so index that one by itself")
     for path in args.files:
         print(f"{path.name}: working...", flush=True)
-        done = index_file(conn, path, args.names, args.again)
+        done = index_file(conn, path, args.names, args.again, args.language, script)
         print(f"{path.name}: {done['words']} words, {done['frames']} frames")
+        if script:
+            report_doubtful(words_for(conn, path))
+
+
+def report_doubtful(words: list, below: float = 0.3) -> None:
+    """Script words that don't fit the sound, where something else may have been said.
+
+    With 43 words of real scripts swapped for others, 0.3 caught 42. It also doubts 6% of right
+    ones, mostly short ones like "and".
+    """
+    doubtful = [w for w in words if w.confidence is None or w.confidence < below]
+    if doubtful:
+        print(f"{len(doubtful)} of {len(words)} words may not be what was said:")
+    for w in doubtful[:20]:
+        print(f"{clock(w.start):>9}  {w.text}")
 
 
 def do_list(conn, args) -> None:
@@ -58,10 +76,27 @@ def do_clip(conn, args) -> None:
 
 
 def do_words(conn, args) -> None:
+    if args.load:
+        count = load_words(conn, args.file, args.load)
+        print(f"{args.file.name} now uses the {count} words in {args.load.name}")
+        return
     out = args.output or args.file.with_suffix(".words.json")
     words = words_for(conn, args.file)
     out.write_text(json.dumps([asdict(w) for w in words], indent=1), encoding="utf-8")
     print(f"{len(words)} words -> {out}")
+
+
+def do_captions(conn, args) -> None:
+    out = args.output or args.file.with_suffix(".srt")
+    found = captions.captions(words_for(conn, args.file))
+    out.write_text(captions.srt(found), encoding="utf-8")
+    print(f"{len(found)} captions -> {out}")
+
+
+def do_worker(conn, args) -> None:
+    from kairos.worker import main as work
+
+    work()
 
 
 def do_fillers(conn, args) -> None:
@@ -91,6 +126,11 @@ def do_cut(conn, args) -> None:
     before = footage.frames / footage.fps
     after = sum(b - a for a, b in frames) / footage.fps
     print(f"{clock(float(before))} -> {clock(float(after))} in {len(frames)} pieces\n{out}")
+    if args.captions:
+        found = captions.captions(captions.after_the_cut(words, frames, footage.fps))
+        text = out.with_suffix(".srt")
+        text.write_text(captions.srt(found), encoding="utf-8")
+        print(f"{text}")
     if abs(footage.drift) > 0.04:
         print(
             f"Check the lip sync near the end: this video's frames aren't evenly spaced, and "
@@ -112,6 +152,8 @@ def main() -> None:
     p = command("index", do_index, "Listen to and look at files, and remember them.")
     p.add_argument("files", type=Path, nargs="+")
     p.add_argument("--names", default="", help='words it would misspell, like "Kairos, Manim"')
+    p.add_argument("--language", default="en", help="what's spoken, like fr or es (en)")
+    p.add_argument("--script", type=Path, help="a text file of exactly what was said, if you know")
     p.add_argument("--again", action="store_true", help="redo files that are already indexed")
     command("list", do_list, "Show what's indexed.")
     p = command("find", do_find, "Find every place a phrase was said.")
@@ -131,13 +173,20 @@ def main() -> None:
     p.add_argument("-o", "--output", type=Path)
     p.add_argument("--pause", type=float, default=0.5, help="longest pause to leave (0.5 s)")
     p.add_argument("--fillers", action="store_true", help="cut probable fillers too")
-    p = command("words", do_words, "Save a file's timed words as JSON, for amanim.")
+    p.add_argument("--captions", action="store_true", help="write captions that fit the cut too")
+    p = command("captions", do_captions, "Write captions (.srt) for the whole recording.")
     p.add_argument("file", type=Path)
     p.add_argument("-o", "--output", type=Path)
+    p = command("words", do_words, "Save a file's timed words as JSON, for amanim and Calliope.")
+    p.add_argument("file", type=Path)
+    p.add_argument("-o", "--output", type=Path)
+    p.add_argument("--load", type=Path, help="use these corrected words instead of writing any")
+    command("worker", do_worker, "Answer another program's questions, one line of JSON each.")
 
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")  # so a λ in a transcript can't crash the printing
-    for path in [*getattr(args, "files", []), *([args.file] if "file" in args else [])]:
+    given = [getattr(args, name, None) for name in ("file", "script", "load")]
+    for path in [*getattr(args, "files", []), *filter(None, given)]:
         if not path.is_file():
             parser.exit(1, f"No such file: {path}\n")
     conn = connect(database())

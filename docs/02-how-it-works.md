@@ -19,6 +19,22 @@ phrase, and "or a cube or as big" got squeezed into 0.7 s, up to 1.4 s too early
 confidence: those words scored near zero while their neighbours scored 0.9. Now the whole recording is
 lined up at once, so there are no edges to get wrong.
 
+**In other languages** there's no second model here, so Whisper's own times are used. Whisper pays
+attention to some part of the sound as it writes each word, and that gives a rough time. It often
+starts a word while the pause before it is still going, so `start_at_sound` moves the start to where
+the sound is. On 2,726 English words that both ways could time, half were within 50 ms of each other,
+and 6% were more than 0.2 s apart.
+
+**Whisper makes things up in silence.** After one recording ended it added "Thank you for your
+support.", and something different each time it ran. Whisper was often sure of it, so its own doubt
+isn't enough. `invented` counts letters against the seconds of actual sound under them: real speech
+never went past 30 a second, and "Thank you." over a tenth of a second would be 73. A piece with
+less than 0.2 s of sound goes too.
+
+**If you already know the words,** ask a different question. `which` gives Whisper two spellings and
+asks which one fits the sound better. Left to write it down, Whisper tidies. Asked to choose, it has
+to listen. Given *tu* or *tout*, and 15 pairs like it, it chose right for 150 of 154 recordings of French speakers.
+
 ## 3. Saving it: `store.py`
 
 One row per word, pointing at one row per file. The file's identity is its sha256, so moving it
@@ -63,6 +79,17 @@ A missing word is the worst mistake, so a cut needs **two checks that fail diffe
 
 Frames then round outwards, so rounding can only keep more. The timeline stores times as fractions,
 because one frame at 29.97 fps is exactly 1001/30000 s, and a rounded decimal would drift.
+
+## 8. Captions: `captions.py`
+
+A new caption starts after a sentence, a pause, or two full lines. For a cut, `after_the_cut` moves
+each word by however much was taken out before it, so the captions stay in step. On the test
+recording, 27 captions started a median of 0 ms and at worst 100 ms from the word in the finished cut.
+
+## 9. Working for another program: `worker.py`
+
+Loading the models takes about ten seconds. `kairos worker` loads them once and then answers
+questions, one line of JSON each. Calliope uses it, so you see your result soon after you speak.
 
 ## Things to try
 

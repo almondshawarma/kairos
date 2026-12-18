@@ -80,6 +80,21 @@ def extend_ends(words: list[Word], loud: np.ndarray, most: float = 0.3) -> list[
     return out
 
 
+def start_at_sound(words: list[Word], loud: np.ndarray, late: float = 0.05) -> list[Word]:
+    """Move each word's start past the quiet before it. For times that came from Whisper itself.
+
+    Whisper tends to start a word while the pause before it is still going. It also runs about
+    50 ms early everywhere: that was the median against the English aligner on five recordings.
+    """
+    out = []
+    for w in words:
+        k, stop = round(w.start / STEP), round(w.end / STEP) - 5
+        begin = next((i for i in range(k, stop) if loud[i : i + 3].all()), k)  # 3: not a click
+        start = min(round(begin * STEP + late, 3), round(max(w.end - 0.02, w.start), 3))
+        out.append(Word(w.text, start, w.end, w.confidence, w.speaker))
+    return out
+
+
 def voiced(audio: np.ndarray, start: float, end: float) -> float:
     """How much of a stretch is voiced, 0 to 1: vocal cords humming, not breath or a click.
 
