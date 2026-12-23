@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import asdict
 from pathlib import Path
+
+# NumPy's OpenBLAS reserves about 32 MB per CPU thread when it loads: 600 MB for every idle server
+# on a 20-thread laptop. One thread is plenty here. Set it before anything imports NumPy.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 from mcp.server.fastmcp import FastMCP
 
@@ -53,6 +58,8 @@ def clip(path: str, start: float, end: float, kind: str = "mp4") -> str:
     """
     if kind not in ("mp4", "gif", "wav"):
         raise ValueError("kind must be mp4, gif or wav")
+    if "://" in path:
+        raise ValueError(f"{path} was indexed from the web and its file wasn't kept: open its link")
     conn = connect(database())
     try:
         known = {Path(m.path) for _, m in all_media(conn)}
